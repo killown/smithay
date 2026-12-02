@@ -329,29 +329,46 @@ where
                     }
                 }
 
+                let external = self.input_method_handle.external();
+
                 if let Some((text, cursor, anchor)) = new_state.surrounding_text.take() {
+                    if let Some(external) = &external {
+                        external.surrounding_text(text.clone(), cursor, anchor);
+                    }
                     self.input_method_handle.with_instance(move |input_method| {
                         input_method.object.surrounding_text(text, cursor, anchor)
                     });
                 }
 
                 if let Some(cause) = new_state.text_change_cause.take() {
+                    if let Some(external) = &external {
+                        external.text_change_cause(cause);
+                    }
                     self.input_method_handle.with_instance(move |input_method| {
                         input_method.object.text_change_cause(cause);
                     });
                 }
 
                 if let Some((hint, purpose)) = new_state.content_type.take() {
+                    if let Some(external) = &external {
+                        external.content_type(hint, purpose);
+                    }
                     self.input_method_handle.with_instance(move |input_method| {
                         input_method.object.content_type(hint, purpose);
                     });
                 }
 
                 if let Some(rect) = new_state.cursor_rectangle.take() {
+                    if let Some(external) = &external {
+                        external.cursor_rectangle(rect);
+                    }
                     self.input_method_handle
                         .set_text_input_rectangle::<D>(state, rect);
                 }
 
+                if let Some(external) = &external {
+                    external.done();
+                }
                 self.input_method_handle.with_instance(|input_method| {
                     input_method.done();
                 });
