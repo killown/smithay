@@ -75,7 +75,7 @@ use crate::{
     wayland::{Dispatch2, GlobalData, GlobalDispatch2},
 };
 
-pub use input_method_handle::{InputMethodHandle, InputMethodUserData};
+pub use input_method_handle::{ExternalInputMethod, InputMethodHandle, InputMethodUserData};
 pub use input_method_keyboard_grab::{InputMethodKeyboardGrab, InputMethodKeyboardUserData};
 pub use input_method_popup_surface::InputMethodPopupSurfaceUserData;
 

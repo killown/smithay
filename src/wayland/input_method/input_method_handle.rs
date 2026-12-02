@@ -3,6 +3,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use wayland_protocols::wp::text_input::zv3::server::zwp_text_input_v3::{ChangeCause, ContentHint, ContentPurpose};
+
 use tracing::warn;
 use wayland_protocols_misc::zwp_input_method_v2::server::{
     zwp_input_method_keyboard_grab_v2::ZwpInputMethodKeyboardGrabV2,
@@ -27,9 +29,31 @@ use super::{
     input_method_popup_surface::{PopupHandle, PopupParent, PopupSurface},
 };
 
+/// An input method implemented outside smithay (e.g. `xx_input_method_v1`).
+///
+/// It takes the place of the `zwp_input_method_v2` on the seat and gets the same
+/// text input state forwarded. Don't call back into the `InputMethodHandle` from here.
+pub trait ExternalInputMethod: fmt::Debug + Send + Sync {
+    /// A text input was enabled on `surface`.
+    fn activate(&self, surface: &WlSurface);
+    /// The text input is gone.
+    fn deactivate(&self);
+    /// New surrounding text.
+    fn surrounding_text(&self, text: String, cursor: u32, anchor: u32);
+    /// Why the text changed.
+    fn text_change_cause(&self, cause: ChangeCause);
+    /// New content hint and purpose.
+    fn content_type(&self, hint: ContentHint, purpose: ContentPurpose);
+    /// Cursor rectangle, in surface coordinates.
+    fn cursor_rectangle(&self, rect: Rectangle<i32, Logical>);
+    /// End of a commit.
+    fn done(&self);
+}
+
 #[derive(Default, Debug)]
 pub(crate) struct InputMethod {
     pub instance: Option<Instance>,
+    pub external: Option<Arc<dyn ExternalInputMethod>>,
     pub popup_handle: PopupHandle,
     pub keyboard_grab: InputMethodKeyboardGrab,
 }
@@ -57,7 +81,7 @@ pub struct InputMethodHandle {
 impl InputMethodHandle {
     pub(super) fn add_instance(&self, instance: &ZwpInputMethodV2) {
         let mut inner = self.inner.lock().unwrap();
-        if inner.instance.is_some() {
+        if inner.instance.is_some() || inner.external.is_some() {
             // Only one input method per seat: a newcomer is made unavailable and inert.
             instance.unavailable();
         } else {
@@ -70,7 +94,31 @@ impl InputMethodHandle {
 
     /// Whether there's an active instance of input-method.
     pub fn has_instance(&self) -> bool {
-        self.inner.lock().unwrap().instance.is_some()
+        let inner = self.inner.lock().unwrap();
+        inner.instance.is_some() || inner.external.is_some()
+    }
+
+    /// Use `external` as the seat's input method. `false` if the seat already has one.
+    pub fn set_external(&self, external: Arc<dyn ExternalInputMethod>) -> bool {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.instance.is_some() || inner.external.is_some() {
+            return false;
+        }
+        inner.external = Some(external);
+        true
+    }
+
+    /// Drop `external`, if it's still the current one.
+    pub fn clear_external(&self, external: &Arc<dyn ExternalInputMethod>) {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.external.as_ref().is_some_and(|e| Arc::ptr_eq(e, external)) {
+            inner.external = None;
+        }
+    }
+
+    /// The external input method, if any.
+    pub fn external(&self) -> Option<Arc<dyn ExternalInputMethod>> {
+        self.inner.lock().unwrap().external.clone()
     }
 
     /// The client of the active input method instance
@@ -153,6 +201,9 @@ impl InputMethodHandle {
 
     /// Activate input method on the given surface.
     pub(crate) fn activate_input_method<D: SeatHandler + 'static>(&self, state: &mut D, surface: &WlSurface) {
+        if let Some(external) = self.external() {
+            external.activate(surface);
+        }
         self.with_input_method(|im| {
             if let Some(instance) = im.instance.as_ref() {
                 instance.object.activate();
@@ -178,6 +229,9 @@ impl InputMethodHandle {
     ///
     /// The `done` is always send when deactivating IME.
     pub(crate) fn deactivate_input_method<D: SeatHandler + 'static>(&self, state: &mut D) {
+        if let Some(external) = self.external() {
+            external.deactivate();
+        }
         self.with_input_method(|im| {
             if let Some(instance) = im.instance.as_mut() {
                 instance.object.deactivate();
