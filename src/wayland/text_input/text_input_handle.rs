@@ -21,6 +21,9 @@ pub(crate) struct TextInput {
     /// Where the active text input said its text cursor is (`set_cursor_rectangle`), in the
     /// coordinates of the focused surface.
     cursor_rectangle: Option<Rectangle<i32, Logical>>,
+    /// What the active text input last said is around its cursor (`set_surrounding_text`):
+    /// the text, the cursor and the anchor, both as byte offsets into it.
+    surrounding_text: Option<(String, u32, u32)>,
 }
 
 impl TextInput {
@@ -104,8 +107,9 @@ impl TextInputHandle {
     pub fn set_focus(&self, surface: Option<WlSurface>) {
         let mut inner = self.inner.lock().unwrap();
         inner.focus = surface;
-        // The rectangle was for the surface that had the focus.
+        // The rectangle and the text were for the surface that had the focus.
         inner.cursor_rectangle = None;
+        inner.surrounding_text = None;
     }
 
     /// Where the active text input last said its text cursor is, in the coordinates of the
@@ -116,6 +120,16 @@ impl TextInputHandle {
         inner.cursor_rectangle
     }
 
+    /// The text around the cursor of the active text input, as it last said it: the text, the
+    /// cursor and the anchor (byte offsets into the text). `None` when no text input is active
+    /// or it never sent any (terminals, games). Only a client that sends it can be asked to
+    /// replace what lies before the cursor with some sense.
+    pub fn surrounding_text(&self) -> Option<(String, u32, u32)> {
+        let inner = self.inner.lock().unwrap();
+        inner.active_text_input_id.as_ref()?;
+        inner.surrounding_text.clone()
+    }
+
     /// Send `leave` on the text-input instance for the currently focused
     /// surface.
     pub fn leave(&self) {
@@ -123,6 +137,7 @@ impl TextInputHandle {
         // Leaving clears the active text input.
         inner.active_text_input_id = None;
         inner.cursor_rectangle = None;
+        inner.surrounding_text = None;
         // NOTE: we implement it in a symmetrical way with `enter`.
         inner.with_focused_client_all_text_inputs(|text_input, focus, _| {
             text_input.leave(focus);
@@ -313,6 +328,7 @@ where
                 let TextInput {
                     active_text_input_id,
                     cursor_rectangle,
+                    surrounding_text,
                     ..
                 } = &mut *guard;
 
@@ -324,6 +340,10 @@ where
                 // Keep where the text cursor is, for `TextInputHandle::cursor_rectangle`.
                 if let Some(rect) = new_state.cursor_rectangle {
                     *cursor_rectangle = Some(rect);
+                }
+                // Keep the text around it, for `TextInputHandle::surrounding_text`.
+                if let Some(text) = &new_state.surrounding_text {
+                    *surrounding_text = Some(text.clone());
                 }
 
                 match new_state.enable {
@@ -337,6 +357,7 @@ where
                     Some(false) => {
                         *active_text_input_id = None;
                         *cursor_rectangle = None;
+                        *surrounding_text = None;
                         // Drop the guard before calling to other subsystem.
                         drop(guard);
                         self.input_method_handle.deactivate_input_method(state);
