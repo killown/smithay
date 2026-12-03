@@ -18,6 +18,9 @@ pub(crate) struct TextInput {
     focus: Option<WlSurface>,
     active_text_input_id: Option<ObjectId>,
     compositor_input_method: bool,
+    /// Where the active text input said its text cursor is (`set_cursor_rectangle`), in the
+    /// coordinates of the focused surface.
+    cursor_rectangle: Option<Rectangle<i32, Logical>>,
 }
 
 impl TextInput {
@@ -99,7 +102,18 @@ impl TextInputHandle {
     ///
     /// This doesn't send any 'enter' or 'leave' events.
     pub fn set_focus(&self, surface: Option<WlSurface>) {
-        self.inner.lock().unwrap().focus = surface;
+        let mut inner = self.inner.lock().unwrap();
+        inner.focus = surface;
+        // The rectangle was for the surface that had the focus.
+        inner.cursor_rectangle = None;
+    }
+
+    /// Where the active text input last said its text cursor is, in the coordinates of the
+    /// focused surface.
+    pub fn cursor_rectangle(&self) -> Option<Rectangle<i32, Logical>> {
+        let inner = self.inner.lock().unwrap();
+        inner.active_text_input_id.as_ref()?;
+        inner.cursor_rectangle
     }
 
     /// Send `leave` on the text-input instance for the currently focused
@@ -108,6 +122,7 @@ impl TextInputHandle {
         let mut inner = self.inner.lock().unwrap();
         // Leaving clears the active text input.
         inner.active_text_input_id = None;
+        inner.cursor_rectangle = None;
         // NOTE: we implement it in a symmetrical way with `enter`.
         inner.with_focused_client_all_text_inputs(|text_input, focus, _| {
             text_input.leave(focus);
@@ -130,7 +145,7 @@ impl TextInputHandle {
     /// While enabled, `enter` is delivered to the focused text-input even when no real
     /// `zwp_input_method_v2` is bound, so the compositor can `commit_string` into it (e.g. for
     /// remote-desktop text injection). Toggling this sends `enter`/`leave` for the current
-    /// focus immediately; subsequent focus changes are handled by the keyboard focus logic.
+    /// focus immediately, subsequent focus changes are handled by the keyboard focus logic.
     pub fn set_compositor_input_method(&self, active: bool) {
         {
             let mut inner = self.inner.lock().unwrap();
@@ -295,11 +310,20 @@ where
             zwp_text_input_v3::Request::Commit => {
                 let mut new_state = mem::take(pending_state);
                 let _ = pending_state;
-                let active_text_input_id = &mut guard.active_text_input_id;
+                let TextInput {
+                    active_text_input_id,
+                    cursor_rectangle,
+                    ..
+                } = &mut *guard;
 
                 if active_text_input_id.is_some() && *active_text_input_id != Some(resource.id()) {
                     debug!("discarding text_input request since we already have an active one");
                     return;
+                }
+
+                // Keep where the text cursor is, for `TextInputHandle::cursor_rectangle`.
+                if let Some(rect) = new_state.cursor_rectangle {
+                    *cursor_rectangle = Some(rect);
                 }
 
                 match new_state.enable {
@@ -312,6 +336,7 @@ where
                     }
                     Some(false) => {
                         *active_text_input_id = None;
+                        *cursor_rectangle = None;
                         // Drop the guard before calling to other subsystem.
                         drop(guard);
                         self.input_method_handle.deactivate_input_method(state);
