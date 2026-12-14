@@ -1161,6 +1161,25 @@ pub trait XdgShellHandler {
     /// A surface has acknowledged a configure serial.
     fn ack_configure(&mut self, surface: wl_surface::WlSurface, configure: Configure) {}
 
+    /// Whether `role` is a role the compositor gives an `xdg_surface` through an extension
+    /// protocol (a role object of its own, beside `xdg_toplevel` and `xdg_popup`, such as
+    /// `xdg_pip_v1`).
+    ///
+    /// `xdg_surface.set_window_geometry` and `ack_configure` are then accepted on such a surface
+    /// and not a protocol error. The compositor sends its `xdg_surface.configure` events itself.
+    fn is_extension_role(&self, role: &'static str) -> bool {
+        false
+    }
+
+    /// A client acknowledged `serial` on an `xdg_surface` that has an extension role
+    /// (see [`is_extension_role`](XdgShellHandler::is_extension_role)).
+    ///
+    /// Return `false` when `serial` is not one the compositor sent: the client is then
+    /// disconnected with `xdg_wm_base.invalid_surface_state`, as for a toplevel.
+    fn ack_extension_configure(&mut self, surface: &wl_surface::WlSurface, serial: Serial) -> bool {
+        false
+    }
+
     /// A client requested a reposition, providing a new positioner for a popup.
     ///
     /// To confirm the new popup position, `PopupSurface::send_repositioned` must be
