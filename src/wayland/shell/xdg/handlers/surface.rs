@@ -45,6 +45,20 @@ pub struct XdgSurfaceUserData {
     pub(crate) has_active_role: AtomicBool,
 }
 
+impl XdgSurfaceUserData {
+    /// The `wl_surface` this `xdg_surface` was made for.
+    pub fn wl_surface(&self) -> &wl_surface::WlSurface {
+        &self.wl_surface
+    }
+
+    /// Mark whether a role object made from this `xdg_surface` by an extension protocol is
+    /// alive. While it is, destroying the `xdg_surface` is the `xdg_wm_base.role` protocol
+    /// error, as for `xdg_toplevel` and `xdg_popup`.
+    pub fn set_has_active_role(&self, active: bool) {
+        self.has_active_role.store(active, Ordering::Release);
+    }
+}
+
 impl<D> Dispatch2<XdgSurface, D> for XdgSurfaceUserData
 where
     D: Dispatch<XdgToplevel, XdgShellSurfaceUserData>,
@@ -244,7 +258,10 @@ where
                     return;
                 }
 
-                if role != Some(XDG_TOPLEVEL_ROLE) && role != Some(XDG_POPUP_ROLE) {
+                if role != Some(XDG_TOPLEVEL_ROLE)
+                    && role != Some(XDG_POPUP_ROLE)
+                    && !role.is_some_and(|role| XdgShellHandler::is_extension_role(state, role))
+                {
                     self.wm_base.post_error(
                         xdg_wm_base::Error::Role,
                         "xdg_surface must have a role of xdg_toplevel or xdg_popup.",
@@ -323,6 +340,17 @@ where
                         return;
                     }
                     Err(()) => {
+                        let extension = compositor::get_role(surface)
+                            .is_some_and(|role| XdgShellHandler::is_extension_role(state, role));
+                        if extension {
+                            if !XdgShellHandler::ack_extension_configure(state, surface, serial) {
+                                self.wm_base.post_error(
+                                    xdg_wm_base::Error::InvalidSurfaceState,
+                                    format!("wrong configure serial: {}", <u32>::from(serial)),
+                                );
+                            }
+                            return;
+                        }
                         self.wm_base.post_error(
                             xdg_wm_base::Error::Role,
                             "xdg_surface must have a role of xdg_toplevel or xdg_popup.",
