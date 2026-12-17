@@ -145,6 +145,14 @@ impl XdgForeignState {
         self.importer.clone()
     }
 
+    /// The surface exported under `handle`, for compositor protocols that take a foreign handle.
+    pub fn exported_surface(&self, handle: &str) -> Option<WlSurface> {
+        self.exported
+            .iter()
+            .find(|(exported, _)| exported.as_str() == handle)
+            .map(|(_, state)| state.exported_surface.clone())
+    }
+
     /// Creates a compositor-side toplevel export.
     ///
     /// Exports `toplevel`.  The compositor can use the returned `XdgForeignHandle` to send the
