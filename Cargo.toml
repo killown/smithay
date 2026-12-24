@@ -25,6 +25,11 @@ members = [
     "wlcs_anvil",
     "test_clients",
 ]
+exclude = ["wayland-protocols"]
+
+# xdg-shell version 8. A workspace that depends on smithay needs this patch as well.
+[patch.crates-io]
+wayland-protocols = { path = "wayland-protocols" }
 
 [dependencies]
 appendlist = "1.4"

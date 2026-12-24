@@ -6,7 +6,7 @@ use crate::{
         Dispatch2, compositor,
         shell::{
             is_valid_parent,
-            xdg::{ToplevelCachedState, XdgToplevelSurfaceData},
+            xdg::{InitialOutput, ToplevelCachedState, XdgToplevelSurfaceData},
         },
     },
 };
@@ -172,6 +172,16 @@ where
                 // supported and just ignored
                 let handle = make_toplevel_handle(toplevel);
                 XdgShellHandler::minimize_request(state, handle);
+            }
+            xdg_toplevel::Request::SetInitialOutput { output } => {
+                with_surface_toplevel_role_data(toplevel, |role| {
+                    role.initial_output = output.map(InitialOutput::Output);
+                });
+            }
+            xdg_toplevel::Request::SetInitialOutputFromPointer { pointer } => {
+                with_surface_toplevel_role_data(toplevel, |role| {
+                    role.initial_output = Some(InitialOutput::Pointer(pointer));
+                });
             }
             _ => unreachable!(),
         }
