@@ -145,7 +145,7 @@ use wayland_protocols::xdg::shell::server::{xdg_popup, xdg_positioner, xdg_tople
 use wayland_server::backend::GlobalId;
 use wayland_server::{
     DisplayHandle, GlobalDispatch, Resource,
-    protocol::{wl_output, wl_seat, wl_surface},
+    protocol::{wl_output, wl_pointer, wl_seat, wl_surface},
 };
 
 use super::PingError;
@@ -376,6 +376,9 @@ xdg_role!(
         /// For D-Bus activatable applications, the app ID is used as the D-Bus
         /// service name.
         pub app_id: Option<String>,
+        /// Where the client wants the toplevel to open. Meant to be read, once, when the initial
+        /// configure is sent.
+        pub initial_output: Option<InitialOutput>,
         /// An `zxdg_toplevel_decoration_v1::configure` event has been sent
         /// to the client.
         pub initial_decoration_configure_sent: bool
@@ -384,6 +387,15 @@ xdg_role!(
     #[derive(Debug, Default, Clone)]
     ToplevelCachedState
 );
+
+/// The output a client prefers for a toplevel that is about to be mapped
+#[derive(Debug, Clone, PartialEq)]
+pub enum InitialOutput {
+    /// This output
+    Output(wl_output::WlOutput),
+    /// The output this pointer is on at the time of the initial commit
+    Pointer(wl_pointer::WlPointer),
+}
 
 /// Data associated with XDG toplevel surface
 ///
@@ -1266,7 +1278,7 @@ impl XdgShellState {
     where
         D: GlobalDispatch<XdgWmBase, GlobalData> + 'static,
     {
-        let global = display.create_global::<D, XdgWmBase, _>(7, GlobalData);
+        let global = display.create_global::<D, XdgWmBase, _>(8, GlobalData);
 
         XdgShellState {
             known_toplevels: Vec::new(),
