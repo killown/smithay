@@ -251,6 +251,10 @@ impl WlPointerHandle {
     }
 
     fn for_each_focused_pointer(&self, surface: &WlSurface, mut f: impl FnMut(WlPointer)) {
+        // Events that carry the surface panic once its client is being destroyed.
+        if surface.client().is_none() {
+            return;
+        }
         let inner = self.known_pointers.lock().unwrap();
         for ptr in &*inner {
             let Ok(ptr) = ptr.upgrade() else {

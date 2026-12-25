@@ -31,7 +31,8 @@ impl TextInput {
     where
         F: FnMut(&ZwpTextInputV3, &WlSurface, u32),
     {
-        if let Some(surface) = self.focus.as_ref().filter(|surface| surface.is_alive()) {
+        // Events that carry the surface panic once its client is being destroyed.
+        if let Some(surface) = self.focus.as_ref().filter(|surface| surface.client().is_some()) {
             for text_input in self.instances.iter() {
                 let instance_id = text_input.instance.id();
                 if instance_id.same_client_as(&surface.id()) {
