@@ -147,6 +147,10 @@ pub(crate) fn for_each_focused_kbds<D: SeatHandler + 'static>(
     surface: &WlSurface,
     mut f: impl FnMut(WlKeyboard),
 ) {
+    // Events that carry the surface panic once its client is being destroyed.
+    if surface.client().is_none() {
+        return;
+    }
     if let Some(keyboard) = seat.get_keyboard() {
         let inner = keyboard.arc.known_kbds.lock().unwrap();
         for kbd in &*inner {

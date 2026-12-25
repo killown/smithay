@@ -93,6 +93,10 @@ fn for_each_focused_touch<D: SeatHandler + 'static>(
     surface: &WlSurface,
     mut f: impl FnMut(WlTouch),
 ) {
+    // Events that carry the surface panic once its client is being destroyed.
+    if surface.client().is_none() {
+        return;
+    }
     if let Some(touch) = seat.get_touch() {
         let mut inner = touch.arc.known_instances.lock().unwrap();
         for ptr in &mut *inner {

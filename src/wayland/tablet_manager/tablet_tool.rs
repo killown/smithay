@@ -359,6 +359,10 @@ impl WpTabletToolHandle {
     }
 
     fn for_each_focused_tool(&self, surface: &WlSurface, mut f: impl FnMut(ZwpTabletToolV2)) {
+        // Events that carry the surface panic once its client is being destroyed.
+        if surface.client().is_none() {
+            return;
+        }
         let inner = self.known_instances.lock().unwrap();
 
         for tool in &*inner {
