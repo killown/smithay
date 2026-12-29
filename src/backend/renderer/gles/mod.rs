@@ -27,6 +27,8 @@ mod error;
 pub mod format;
 pub mod profiler;
 mod shaders;
+#[cfg(feature = "wayland_frontend")]
+mod staging;
 mod texture;
 mod uniform;
 mod version;
@@ -408,6 +410,8 @@ pub struct GlesRenderer {
     buffers: Vec<GlesBuffer>,
     dmabuf_cache: HashMap<WeakDmabuf, GlesTexture>,
     vbos: [ffi::types::GLuint; 2],
+    #[cfg(feature = "wayland_frontend")]
+    staging: staging::Staging,
     vertices: Vec<f32>,
     non_opaque_damage: Vec<Rectangle<i32, Physical>>,
     opaque_damage: Vec<Rectangle<i32, Physical>>,
@@ -735,6 +739,8 @@ impl GlesRenderer {
             #[cfg(all(feature = "wayland_frontend", feature = "use_system_lib"))]
             egl_reader: None,
 
+            #[cfg(feature = "wayland_frontend")]
+            staging: staging::Staging::new(gl_version, &exts),
             extensions: exts,
             is_software,
             gl_version,
@@ -973,10 +979,86 @@ impl ImportMemWl for GlesRenderer {
                     .TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_WRAP_S, ffi::CLAMP_TO_EDGE as i32);
                 self.gl
                     .TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_WRAP_T, ffi::CLAMP_TO_EDGE as i32);
+                let buffer_rect = Rectangle::from_size(Size::from((width, height)));
+                let bytes = |rect: Rectangle<i32, BufferCoord>| {
+                    rect.size.w as usize * rect.size.h as usize * pixelsize
+                };
+                let total = if upload_full || damage.is_empty() {
+                    bytes(buffer_rect)
+                } else {
+                    damage
+                        .iter()
+                        .filter_map(|r| r.intersection(buffer_rect))
+                        .map(bytes)
+                        .sum()
+                };
+                let kept = if self.staging.wanted(total) {
+                    self.staging.start(&self.gl, total)
+                } else {
+                    None
+                };
+                let started = std::time::Instant::now();
                 self.gl
                     .PixelStorei(ffi::UNPACK_ROW_LENGTH, stride / pixelsize as i32);
 
-                if upload_full || damage.is_empty() {
+                if let Some((index, memory)) = kept {
+                    trace!("Uploading shm texture through a kept buffer");
+                    let whole = [buffer_rect];
+                    let regions = if upload_full || damage.is_empty() {
+                        &whole
+                    } else {
+                        damage
+                    };
+                    let mut at = 0;
+                    for region in regions.iter().filter_map(|r| r.intersection(buffer_rect)) {
+                        // Packed tightly, one region after the other.
+                        let row = region.size.w as usize * pixelsize;
+                        let from = ptr.offset(
+                            offset as isize
+                                + region.loc.y as isize * stride as isize
+                                + region.loc.x as isize * pixelsize as isize,
+                        );
+                        if row == stride as usize {
+                            ptr::copy_nonoverlapping(from, memory.add(at), bytes(region));
+                        } else {
+                            for y in 0..region.size.h as usize {
+                                ptr::copy_nonoverlapping(
+                                    from.add(y * stride as usize),
+                                    memory.add(at + y * row),
+                                    row,
+                                );
+                            }
+                        }
+                        self.gl.PixelStorei(ffi::UNPACK_ROW_LENGTH, region.size.w);
+                        if upload_full {
+                            self.gl.TexImage2D(
+                                ffi::TEXTURE_2D,
+                                0,
+                                internal_format as i32,
+                                width,
+                                height,
+                                0,
+                                read_format,
+                                type_,
+                                at as *const _,
+                            );
+                        } else {
+                            self.gl.TexSubImage2D(
+                                ffi::TEXTURE_2D,
+                                0,
+                                region.loc.x,
+                                region.loc.y,
+                                region.size.w,
+                                region.size.h,
+                                read_format,
+                                type_,
+                                at as *const _,
+                            );
+                        }
+                        at += bytes(region);
+                    }
+                    self.staging.done(&self.gl, index);
+                } else if upload_full || damage.is_empty() {
                     trace!("Uploading shm texture");
                     self.gl.TexImage2D(
                         ffi::TEXTURE_2D,
@@ -990,7 +1072,6 @@ impl ImportMemWl for GlesRenderer {
                         ptr.offset(offset as isize) as *const _,
                     );
                 } else {
-                    let buffer_rect = Rectangle::from_size(Size::from((width, height)));
                     for region in damage.iter().filter_map(|r| r.intersection(buffer_rect)) {
                         trace!("Uploading partial shm texture");
                         self.gl.PixelStorei(ffi::UNPACK_SKIP_PIXELS, region.loc.x);
@@ -1011,6 +1092,9 @@ impl ImportMemWl for GlesRenderer {
                     }
                 }
 
+                if kept.is_none() {
+                    self.staging.note(total, started.elapsed());
+                }
                 self.gl.PixelStorei(ffi::UNPACK_ROW_LENGTH, 0);
                 self.gl.BindTexture(ffi::TEXTURE_2D, 0);
 
@@ -1941,6 +2025,8 @@ impl Drop for GlesRenderer {
                 self.gl.BindFramebuffer(ffi::FRAMEBUFFER, 0);
                 self.gl.DeleteProgram(self.solid_program.program);
                 self.gl.DeleteBuffers(self.vbos.len() as i32, self.vbos.as_ptr());
+                #[cfg(feature = "wayland_frontend")]
+                self.staging.cleanup(&self.gl);
 
                 self.profiler.cleanup(Some(&self.gl));
 
