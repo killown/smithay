@@ -527,6 +527,22 @@ where
     PrivateSurfaceData::add_destruction_hook(surface, hook)
 }
 
+/// Register a hook for the `wl_surface.destroy` request.
+///
+/// Unlike in a destruction hook, events that take the surface can still be sent. It does not run
+/// when the client disconnects.
+pub(crate) fn add_destroy_request_hook(
+    surface: &WlSurface,
+    hook: impl Fn(&WlSurface) + Send + Sync + 'static,
+) -> HookId {
+    PrivateSurfaceData::add_destroy_request_hook(surface, move |_, surface| hook(surface))
+}
+
+/// Unregister a hook for the `wl_surface.destroy` request
+pub(crate) fn remove_destroy_request_hook(surface: &WlSurface, hook_id: &HookId) {
+    PrivateSurfaceData::remove_destroy_request_hook(surface, hook_id)
+}
+
 /// Unregister a pre-commit hook
 pub fn remove_pre_commit_hook(surface: &WlSurface, hook_id: &HookId) {
     PrivateSurfaceData::remove_pre_commit_hook(surface, hook_id)

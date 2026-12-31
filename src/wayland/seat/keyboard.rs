@@ -20,7 +20,7 @@ use crate::{
     utils::{HookId, Serial, iter::new_locked_obj_iter_from_vec},
     wayland::{
         Dispatch2,
-        compositor::{add_destruction_hook, remove_destruction_hook, with_states},
+        compositor::{add_destroy_request_hook, remove_destroy_request_hook, with_states},
         input_method::InputMethodSeat,
         text_input::TextInputSeat,
     },
@@ -218,8 +218,9 @@ pub(crate) fn enter_internal<D: SeatHandler + 'static>(
         kbd.enter(serial.into(), surface, serialized_keys.clone())
     });
 
+    // Without a leave, a client keeps repeating the key that closed the surface.
     let seat_clone = seat.clone();
-    let hook_id = add_destruction_hook::<D, _>(surface, move |_, surface| {
+    let hook_id = add_destroy_request_hook(surface, move |surface| {
         if let Some(client) = surface.client() {
             let keyboard = seat_clone.get_keyboard().unwrap();
             let inner = keyboard.arc.known_kbds.lock().unwrap();
@@ -240,7 +241,7 @@ pub(crate) fn enter_internal<D: SeatHandler + 'static>(
             .get_or_insert::<FocusDestroyHook<D>, _>(Default::default)
             .insert(seat, hook_id)
     }) {
-        remove_destruction_hook(surface, &old_hook_id);
+        remove_destroy_request_hook(surface, &old_hook_id);
     }
 
     let text_input = seat.text_input();
@@ -275,7 +276,7 @@ impl<D: SeatHandler + 'static> KeyboardTarget<D> for WlSurface {
                 .get::<FocusDestroyHook<D>>()
                 .and_then(|hook| hook.remove(seat))
         }) {
-            remove_destruction_hook(self, &hook_id);
+            remove_destroy_request_hook(self, &hook_id);
         };
 
         let text_input = seat.text_input();
