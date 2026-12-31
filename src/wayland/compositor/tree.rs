@@ -47,6 +47,7 @@ pub(crate) struct PrivateSurfaceData {
     pre_commit_hooks: Vec<Hook<CommitHook>>,
     post_commit_hooks: Vec<Hook<CommitHook>>,
     destruction_hooks: Vec<Hook<DestructionHook>>,
+    destroy_request_hooks: Vec<Hook<DestructionHook>>,
 }
 
 impl fmt::Debug for PrivateSurfaceData {
@@ -61,6 +62,7 @@ impl fmt::Debug for PrivateSurfaceData {
             .field("pre_commit_hooks.len", &self.pre_commit_hooks.len())
             .field("post_commit_hooks.len", &self.post_commit_hooks.len())
             .field("destruction_hooks.len", &self.destruction_hooks.len())
+            .field("destroy_request_hooks.len", &self.destroy_request_hooks.len())
             .finish()
     }
 }
@@ -112,6 +114,7 @@ impl PrivateSurfaceData {
             pre_commit_hooks: Vec::new(),
             post_commit_hooks: Vec::new(),
             destruction_hooks: Vec::new(),
+            destroy_request_hooks: Vec::new(),
         })
     }
 
@@ -161,6 +164,30 @@ impl PrivateSurfaceData {
         for hook in hooks {
             (hook.cb)(state, surface)
         }
+    }
+
+    /// Runs the hooks for `wl_surface.destroy`, while events can still name the surface.
+    pub fn destroy_requested<D: 'static>(state: &mut D, surface: &WlSurface) {
+        let hooks = std::mem::take(&mut Self::lock_user_data(surface).destroy_request_hooks);
+        for hook in hooks {
+            (hook.cb)(state, surface)
+        }
+    }
+
+    pub fn add_destroy_request_hook(
+        surface: &WlSurface,
+        hook: impl Fn(&mut dyn Any, &WlSurface) + Send + Sync + 'static,
+    ) -> HookId {
+        let hook: Hook<DestructionHook> = Hook::new(Arc::new(hook));
+        let id = hook.id.clone();
+        Self::lock_user_data(surface).destroy_request_hooks.push(hook);
+        id
+    }
+
+    pub fn remove_destroy_request_hook(surface: &WlSurface, hook_id: &HookId) {
+        Self::lock_user_data(surface)
+            .destroy_request_hooks
+            .retain(|hook| hook.id != *hook_id);
     }
 
     pub fn lock_user_data(surface: &WlSurface) -> MutexGuard<'_, PrivateSurfaceData> {

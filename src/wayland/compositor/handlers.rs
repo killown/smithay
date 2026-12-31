@@ -353,7 +353,8 @@ where
                 });
             }
             wl_surface::Request::Destroy => {
-                // All is already handled by our destructor
+                // The rest is handled by our destructor
+                PrivateSurfaceData::destroy_requested(state, surface);
             }
             _ => unreachable!(),
         }
