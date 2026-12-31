@@ -1098,10 +1098,12 @@ impl ImportMemWl for GlesRenderer {
                 self.gl.PixelStorei(ffi::UNPACK_ROW_LENGTH, 0);
                 self.gl.BindTexture(ffi::TEXTURE_2D, 0);
 
-                if self.capabilities.contains(&Capability::Fencing) {
-                    sync_lock.update_write(&self.gl);
-                } else if self.egl.is_shared() {
-                    self.gl.Finish();
+                if self.egl.is_shared() {
+                    if self.capabilities.contains(&Capability::Fencing) {
+                        sync_lock.update_write(&self.gl);
+                    } else {
+                        self.gl.Finish();
+                    }
                 }
             }
             std::mem::drop(sync_lock);
@@ -1192,11 +1194,13 @@ impl ImportMem for GlesRenderer {
             }
 
             let mut sync = RwLock::<TextureSync>::default();
-            if self.capabilities.contains(&Capability::Fencing) {
-                sync.get_mut().unwrap().update_write(&self.gl);
-            } else if self.egl.is_shared() {
-                unsafe {
-                    self.gl.Finish();
+            if self.egl.is_shared() {
+                if self.capabilities.contains(&Capability::Fencing) {
+                    sync.get_mut().unwrap().update_write(&self.gl);
+                } else {
+                    unsafe {
+                        self.gl.Finish();
+                    }
                 }
             };
 
@@ -1269,10 +1273,12 @@ impl ImportMem for GlesRenderer {
             self.gl.PixelStorei(ffi::UNPACK_SKIP_ROWS, 0);
             self.gl.BindTexture(ffi::TEXTURE_2D, 0);
 
-            if self.capabilities.contains(&Capability::Fencing) {
-                sync_lock.update_write(&self.gl);
-            } else if self.egl.is_shared() {
-                self.gl.Finish();
+            if self.egl.is_shared() {
+                if self.capabilities.contains(&Capability::Fencing) {
+                    sync_lock.update_write(&self.gl);
+                } else {
+                    self.gl.Finish();
+                }
             }
         }
 
@@ -2659,6 +2665,7 @@ impl GlesFrame<'_, '_> {
         }
 
         if let GlesTargetInternal::Texture { sync_lock, .. } = &mut self.target.0
+            && self.renderer.egl.is_shared()
             && self.renderer.capabilities.contains(&Capability::Fencing)
         {
             sync_lock.update_write(&self.renderer.gl);
@@ -3189,10 +3196,12 @@ impl GlesFrame<'_, '_> {
             gl.DisableVertexAttribArray(program.attrib_vert_position as u32);
             drop(scope);
 
-            if self.renderer.capabilities.contains(&Capability::Fencing) {
-                sync_lock.update_read(gl);
-            } else if self.renderer.egl.is_shared() {
-                gl.Finish();
+            if self.renderer.egl.is_shared() {
+                if self.renderer.capabilities.contains(&Capability::Fencing) {
+                    sync_lock.update_read(gl);
+                } else {
+                    gl.Finish();
+                }
             };
         }
 

@@ -62,6 +62,10 @@ impl GlesTexture {
     }
 }
 
+/// The fences of the last use of a texture, for the other contexts that share it.
+///
+/// A context runs its own commands in order, so one that shares with none leaves them out: that
+/// would be a fence per texture and draw for nothing.
 #[derive(Debug, Default)]
 pub(super) struct TextureSync {
     read_sync: Mutex<Option<ffi::types::GLsync>>,
