@@ -1066,8 +1066,9 @@ impl DmabufParamsData {
         self.used.store(true, Ordering::Relaxed);
 
         let format = match Fourcc::try_from(format) {
-            Ok(format) => format,
-            Err(_) => {
+            // A flag, not a format: printing it panics.
+            Ok(format) if format != Fourcc::Big_endian => format,
+            _ => {
                 params.post_error(
                     zwp_linux_buffer_params_v1::Error::InvalidFormat,
                     format!("Format {format:x} is not supported"),
