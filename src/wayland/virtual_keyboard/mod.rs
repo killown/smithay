@@ -63,7 +63,9 @@
 //! VirtualKeyboardManagerState::new::<State, _>(&display_handle, |_client| true);
 //! ```
 
-use std::os::unix::io::OwnedFd;
+use std::fs::File;
+use std::io;
+use std::os::unix::{fs::FileExt, io::OwnedFd};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -383,29 +385,40 @@ where
     }
 }
 
+/// A full keymap is below 100 KiB.
+const MAX_KEYMAP_SIZE: usize = 1 << 20;
+
 /// Compile a client-supplied `xkb_v1` keymap, returning it if valid.
 fn compile_keymap(fd: OwnedFd, size: usize) -> Option<xkb::Keymap> {
-    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-    // SAFETY: we can map the keymap into the memory.
-    let keymap = match unsafe {
-        xkb::Keymap::new_from_fd(
-            &context,
-            fd,
-            size,
-            xkb::KEYMAP_FORMAT_TEXT_V1,
-            xkb::KEYMAP_COMPILE_NO_FLAGS,
-        )
-    } {
-        Ok(Some(keymap)) => keymap,
-        Ok(None) => {
-            warn!("Failed to compile virtual keyboard keymap");
-            return None;
-        }
+    let text = match read_keymap(fd, size) {
+        Ok(text) => text,
         Err(err) => {
-            warn!("Failed to map virtual keyboard keymap: {err:?}");
+            warn!("Failed to read virtual keyboard keymap: {err}");
             return None;
         }
     };
+    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+    let keymap = xkb::Keymap::new_from_string(
+        &context,
+        text,
+        xkb::KEYMAP_FORMAT_TEXT_V1,
+        xkb::KEYMAP_COMPILE_NO_FLAGS,
+    );
+    if keymap.is_none() {
+        warn!("Failed to compile virtual keyboard keymap");
+    }
+    keymap
+}
 
-    Some(keymap)
+/// Read, not mapped: reading a map of a file shorter than `size` is a SIGBUS.
+fn read_keymap(fd: OwnedFd, size: usize) -> io::Result<String> {
+    let file = File::from(fd);
+    // A pipe could keep the read waiting.
+    if !file.metadata()?.is_file() || size > MAX_KEYMAP_SIZE {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let mut text = vec![0; size];
+    file.read_exact_at(&mut text, 0)?;
+    text.truncate(text.iter().position(|byte| *byte == 0).unwrap_or(size));
+    String::from_utf8(text).map_err(|_| io::ErrorKind::InvalidData.into())
 }
