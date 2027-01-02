@@ -63,6 +63,16 @@ where
                             client = ?client,
                             "denying setting selection by a non-focused client"
                         );
+                        // Otherwise it waits to be asked for the data. One that was set before
+                        // may still be the selection.
+                        if let Some(source) = source.filter(|source| {
+                            !handler
+                                .primary_selection_state()
+                                .used_sources
+                                .contains_key(source)
+                        }) {
+                            source.cancelled();
+                        }
                         return;
                     }
                 };
