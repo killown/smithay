@@ -59,6 +59,24 @@ impl XdgSurfaceUserData {
     }
 }
 
+/// Whether `popup` is `surface` or was opened from it, through any number of popups.
+fn opened_from(popup: &wl_surface::WlSurface, surface: &wl_surface::WlSurface) -> bool {
+    let mut at = Some(popup.clone());
+    while let Some(current) = at {
+        if current == *surface {
+            return true;
+        }
+        if compositor::get_role(&current) != Some(XDG_POPUP_ROLE) {
+            return false;
+        }
+        at = compositor::with_states(&current, |states| {
+            let attributes = states.data_map.get::<XdgPopupSurfaceData>()?;
+            attributes.lock().unwrap().parent.clone()
+        });
+    }
+    false
+}
+
 impl<D> Dispatch2<XdgSurface, D> for XdgSurfaceUserData
 where
     D: Dispatch<XdgToplevel, XdgShellSurfaceUserData>,
@@ -184,6 +202,17 @@ where
                 // We now can assign a role to the surface
                 let surface = &self.wl_surface;
                 let shell = &self.wm_base;
+
+                if parent_surface
+                    .as_ref()
+                    .is_some_and(|parent| opened_from(parent, surface))
+                {
+                    shell.post_error(
+                        xdg_wm_base::Error::InvalidPopupParent,
+                        "A popup can not be opened from itself.",
+                    );
+                    return;
+                }
 
                 let attributes = XdgPopupSurfaceRoleAttributes {
                     parent: parent_surface,
