@@ -120,12 +120,18 @@ impl IsAlive for WlDataSource {
 
 impl Source for WlDataSource {
     fn metadata(&self) -> Option<SourceMetadata> {
-        self.data::<DataSourceUserData>()
-            .map(|data| data.inner.lock().unwrap().clone())
+        let mut metadata = self.data::<DataSourceUserData>()?.inner.lock().unwrap().clone();
+        // A source older than the actions can only copy.
+        if self.version() < wl_data_source::REQ_SET_ACTIONS_SINCE {
+            metadata.dnd_actions = smallvec::smallvec![DndAction::Copy];
+        }
+        Some(metadata)
     }
 
     fn choose_action(&self, action: DndAction) {
-        self.action(action.into());
+        if self.version() >= wl_data_source::EVT_ACTION_SINCE {
+            self.action(action.into());
+        }
     }
 
     fn send(&self, mime_type: &str, fd: OwnedFd) {
