@@ -294,8 +294,13 @@ impl PrivateSurfaceData {
             Self::commit_sync_surface_tree(&child, &my_data.pending_transaction, dh);
         }
 
+        // The position applies with the parent. The rest of the pending state waits for a commit of
+        // the child itself, what it already committed is in its pending transaction.
         let current_txid = my_data.current_txid;
-        my_data.public_data.cached_state.commit(Some(current_txid), dh);
+        my_data
+            .public_data
+            .cached_state
+            .commit_only::<super::handlers::SubsurfaceCachedState>(current_txid, dh);
         my_data
             .pending_transaction
             .insert_state(surface.clone(), current_txid);

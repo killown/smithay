@@ -211,6 +211,13 @@ impl MultiCache {
         }
     }
 
+    /// Commits the pending state of `T` alone
+    pub(crate) fn commit_only<T: Cacheable + Send + 'static>(&self, commit_id: Serial, dh: &DisplayHandle) {
+        if self.has::<T>() {
+            self.find_or_insert::<T>().commit(Some(commit_id), dh);
+        }
+    }
+
     /// Apply given identified cached state to the current one
     ///
     /// All other preceding states are applied as well, to preserve commit ordering
